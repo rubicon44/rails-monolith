@@ -5,7 +5,10 @@ module Admin
     end
 
     def show
-      render locals: { event: Event.find(params[:id]) }
+      event = Event.find(params[:id])
+      # 一覧に会員名と性別を出すので、includes で会員をまとめて読み込む（申込ごとに会員を読む N+1 を防ぐ）
+      entries = EventEntry.where(event_id: event.id).includes(:member).order(:created_at)
+      render locals: { event: event, entries: entries }
     end
 
     def new

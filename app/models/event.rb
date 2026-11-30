@@ -55,6 +55,17 @@ class Event < ApplicationRecord
     end
   end
 
+  # 性別ごとの、承認済みの人数（参加者の人数）
+  # 性別は申込ではなく会員が持つので、members を joins して絞り込む
+  def participant_count(gender)
+    EventEntry.approved.where(event_id: id).joins(:member).where(members: { gender: gender }).count
+  end
+
+  # 性別ごとの定員。定員は男女で別の列（male_capacity / female_capacity）に持つので、性別から列を選ぶ
+  def capacity_for(gender)
+    { "male" => male_capacity, "female" => female_capacity }.fetch(gender.to_s)
+  end
+
   private
 
   # 申込開始 < 申込終了 ≦ 開催開始 < 開催終了 になっているかを確認する

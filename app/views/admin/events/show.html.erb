@@ -1,4 +1,4 @@
-<%# locals: (event:) -%>
+<%# locals: (event:, entries:) -%>
 <%= render layout: "admin/shared/frame" do %>
   <h1><%= event.title %></h1>
 
@@ -24,6 +24,39 @@
     <dt><%= Event.human_attribute_name(:status) %></dt>
     <dd><%= Event.human_attribute_name("status.#{event.status}") %></dd>
   </dl>
+
+  <h2>承認済みの人数</h2>
+  <p>
+    <% Member.genders.each_key do |gender| %>
+      <%= Member.human_attribute_name("gender.#{gender}") %> <%= event.participant_count(gender) %>／<%= event.capacity_for(gender) %>名
+    <% end %>
+  </p>
+
+  <h2>申込の一覧</h2>
+  <% if entries.empty? %>
+    <p>申込はありません</p>
+  <% else %>
+    <table>
+      <thead>
+        <tr>
+          <th><%= Member.human_attribute_name(:name) %></th>
+          <th><%= Member.human_attribute_name(:gender) %></th>
+          <th><%= EventEntry.human_attribute_name(:created_at) %></th>
+          <th><%= EventEntry.human_attribute_name(:status) %></th>
+        </tr>
+      </thead>
+      <tbody>
+        <% entries.each do |entry| %>
+          <tr>
+            <td><%= entry.member.name %></td>
+            <td><%= Member.human_attribute_name("gender.#{entry.member.gender}") %></td>
+            <td><%= l entry.created_at %></td>
+            <td><%= EventEntry.human_attribute_name("status.#{entry.status}") %></td>
+          </tr>
+        <% end %>
+      </tbody>
+    </table>
+  <% end %>
 
   <p><%= link_to "イベント一覧に戻る", admin_events_path %></p>
 <% end %>

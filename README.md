@@ -53,6 +53,7 @@
 | 申込 | 会員がイベントへの参加を申し込んだ記録。1人の会員は、1つのイベントに1回だけ申し込める | `EventEntry` / `event_entries` | — |
 | 申込状態 | 申込が承認されたかどうか | `status`（`pending`：承認待ち、`approved`：承認済み） | — |
 | 申込日時 | 会員が申し込んだ日時 | `created_at` | — |
+| 参加者 | 申込が承認済みの会員。性別ごとの人数が、定員以内になる | `Event#participant_count(gender)` | — |
 
 - ドメインの言葉（用語集に載っているモデル名・属性名・enum の値）は、`config/locales/ja.yml` で管理し、画面では必ず ja.yml から取り出して表示する（View に直接書かない）
   - モデル名：`Event.model_name.human` → イベント
@@ -109,10 +110,36 @@ https://github.com/user-attachments/assets/ed618838-3649-42b1-8d44-d1f0bf58fd41
   - 意味的に分けられる処理（例：料金の計算、状態遷移）は積極的にPOROに切り出し、保守性を継続的に高める
 
 ### クラスメソッドとインスタンスメソッド
+いちばんの中心にする考え方：オブジェクトからデータを取り出して外で処理せず、そのオブジェクトに「何をしてほしいか」を頼む（オブジェクト指向）
+- 例：参加者の人数は、申込を取り出して外で数えず、`event.participant_count(gender)` とイベントに聞く。承認も、`entry.approved!` で外から申込状態を変えず、`event.approve_entry(entry)` とイベントに頼む
+- 理由：データと、そのデータを使う処理が、同じオブジェクトにまとまる。だから、ルールを1か所で守れて、中を変えても呼ぶ側を直さずに済む
+- 下の手順（どのモデルに置くか、インスタンスメソッドかクラスメソッドか）は、この考え方を、メソッドの置き場所に当てはめたもの
+- 参照（公式ドキュメントではなく、副次的な根拠）：https://martinfowler.com/bliki/TellDontAsk.html
+  - "rather than asking an object for data and acting on that data, we should instead tell an object what to do."
+
 メソッドの置き場所は、次の順で決める。
 1. どのモデルに置くか：インスタンスメソッドかクラスメソッドかに関係なく、ドメインモデリングで決めた「このルールは誰のものか」で、そのルールを持つモデルに置く。置くモデルを間違えると、モデリングで決めた境界がコードで崩れる
    - インスタンスメソッドの例：「申し込めるか」はイベントのルール → `event.can_accept?(member)`。会員に `member.can_apply_to?(event)` と置くと、イベントのルールが会員に入り込む
    - クラスメソッドの例：「受付中のイベントの一覧」はイベントのルール → `Event.accepting_entries`。会員に `Member.accepting_events` と置くと、受付中の条件が会員に入り込む
+   - 集約の中のモデルどうし（ルートと、その中のモデル）では、「ほかのレコードや、集約全体のルール（定員など）を見る必要があるか」で置き場所を決める
+     - 見ない（そのレコード1件のデータだけで答えが決まる）→ 集約の中のモデルに置く
+       - 例：申込が承認済みか（`entry.approved?`）、申込を作るときに受付中のイベントか（`EventEntry` のバリデーション）、申込の絞り込み（`EventEntry.approved`）
+     - 見る（複数のレコードや、集約全体のルールが関わる）→ ルートに置く
+       - 例：性別ごとの承認済みの人数（`event.participant_count(gender)`）、申込の承認（`event.approve_entry(entry)`。承認すると人数が変わり、定員の確認が必要）
+     - 理由：集約全体のルール（例：承認済みの人数は、性別ごとに定員以内）は、ルートが1か所で守るため。中のモデルに置くと、ルールを守る場所が分かれ、ルートを通さずに変えられてしまう
+     - 同じ操作でも、条件によって置き場所が変わることがある（例：承認待ちの申込のキャンセルは定員に影響しないので `EventEntry`、承認済みの申込のキャンセルは枠が空くので `Event` を通す）
+   - 中で別のモデルのデータを使っていても、置き場所は「何について聞いているか」で決める
+     - 例：`participant_count(gender)` は、中で申込（`EventEntry`）を数えている。でも、聞いているのは「このイベントの参加者は何人か」なので、`Event` に置く
+     - 理由：中の数え方は、後から変わることがある（例：参加者の人数を events テーブルの列に持つようにする）。`Event` に置いておけば、数え方を変えても、呼ぶ側は `event.participant_count(gender)` のままでよい
+     - この考え方を「カプセル化」という。呼ぶ側は「イベントに聞けば、参加者の人数がわかる」ことだけを知っていればよく、中で申込を数えていることは知らなくてよい。だから、中を変えても、呼ぶ側を直さずに済む
+     - 参照（カプセル化の定義。Ruby や Rails の公式ではなく、Web 技術のドキュメント MDN の用語集）：https://developer.mozilla.org/ja/docs/Glossary/Encapsulation
+       - 「カプセル化 (Encapsulation) とは、データと 関数 を一つのコンポーネント（例えば、 クラス ）に閉じ込め、そのコンポーネントへのアクセスを制御することにより、その オブジェクト を「ブラックボックス」にすることです。これにより、そのクラスのユーザーは隠れた実装ではなくインターフェイス（すなわち、そのクラスの外に対して公開されているデータと関数）を知っているだけで済みます。」
+     - 参照（公式ドキュメントではなく、副次的な根拠。Tell-Don't-Ask という、近い考え方の説明。ページのタグに encapsulation とあるが、本文に「カプセル化」という言葉はない）：https://martinfowler.com/bliki/TellDontAsk.html
+       - "Tell-Don't-Ask is a principle that helps people remember that object-orientation is about bundling data with the functions that operate on that data. It reminds us that rather than asking an object for data and acting on that data, we should instead tell an object what to do."
+     - 参照（公式ドキュメントではなく、副次的な根拠。カプセル化で隠すのは、データではなく、後で変わるかもしれない設計上の決定だ、という説明）：https://martinfowler.com/bliki/GetterEradicator.html
+       - "For me, the point of encapsulation isn't really about hiding the data, but in hiding design decisions, particularly in areas where those decisions may have to change."
+       - "When you are thinking about encapsulation I think it's better to ask yourself “what piece of variability are you hiding and why” rather than “am I exposing data”. (Craig Larman wrote a nice column for me on this.)"
+       - このプロジェクトでは、`participant_count` が隠しているのは「参加者の人数を、申込を数えて出す」という決定。これは後で「events テーブルの列に人数を持つ」に変わるかもしれないので、`Event` の中に隠しておく
 2. インスタンスメソッドか、クラスメソッドか：そのモデルの中で、1件のデータを使う処理ならインスタンスメソッド、特定の1件ではない処理ならクラスメソッドにする（下の表とルール）
 
 | | クラスメソッド | インスタンスメソッド |

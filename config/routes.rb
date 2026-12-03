@@ -18,7 +18,14 @@ Rails.application.routes.draw do
     post   "login",  to: "sessions#create"
     delete "logout", to: "sessions#destroy"
 
-    resources :events, only: %i[index show new create]
+    resources :events, only: %i[index show new create] do
+      # 申込の承認（POST /admin/events/:event_id/entries/:id/approve）
+      # URL は entries と短くし、コントローラー名はモデル（EventEntry）にそろえる（同じ名前で検索できるようにするため）
+      # 申込の一覧はイベント詳細に出すので、entries 自体のアクションは作らず（only: []）、承認だけを足す
+      resources :entries, only: [], controller: "event_entries" do
+        post :approve, on: :member
+      end
+    end
   end
 
   # ユーザー画面（URL に接頭辞は付けず、コントローラーは User:: に置く）

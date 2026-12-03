@@ -66,6 +66,34 @@ class Event < ApplicationRecord
     { "male" => male_capacity, "female" => female_capacity }.fetch(gender.to_s)
   end
 
+  # 申込を承認する。承認すると参加者の人数が増えるので、性別ごとの定員を超えないことを確かめてから承認する
+  # 承認できたときは true を返す。承認できなかったときは false を返し、理由を entry.errors に入れる（呼ぶ側が画面に出せるようにするため）
+  def approve_entry(entry)
+    # 別のイベントの申込を渡すと、別のイベントの定員で確認してしまうので、呼ぶ側の誤りとして例外にする
+    raise ArgumentError, "このイベントの申込ではありません" unless entry.event_id == id
+
+    # 2人の管理者が同時に承認すると、両方が「定員まであと1人」と数えて、2人とも承認し、定員を超えてしまう
+    # with_lock は、イベントの行をロック（SELECT ... FOR UPDATE）してから中の処理を行う。同じイベントの承認は、先の承認が終わるまで待つので、1件ずつ順に数えて承認する
+    # with_lock は、ロックするときにイベントを DB から読み直すので、下の scheduled? は最新の進行状態で確認する
+    with_lock do
+      # ロックを待っている間に、別の承認でこの申込が承認済みになっているかもしれないので、申込も DB から読み直す
+      entry.reload
+      gender = entry.member.gender
+
+      if !scheduled?
+        entry.errors.add(:base, "開催前のイベントではないため、承認できません")
+      elsif !entry.pending?
+        entry.errors.add(:base, "この申込はすでに承認されています")
+      elsif participant_count(gender) >= capacity_for(gender)
+        entry.errors.add(:base, "#{Member.human_attribute_name("gender.#{gender}")}の定員に達しているため、承認できません")
+      else
+        entry.approved!
+      end
+    end
+
+    entry.errors.empty?
+  end
+
   private
 
   # 申込開始 < 申込終了 ≦ 開催開始 < 開催終了 になっているかを確認する

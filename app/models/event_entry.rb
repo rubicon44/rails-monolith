@@ -1,5 +1,5 @@
 # 申込（イベント集約の一部）
-# 承認は、定員を守るため Event#approve_entry を通す（entry.approved! を直接呼ぶと、定員の確認をすり抜ける）
+# 承認は、定員を守るため Event#approve_entry を通す（entry.approved! を直接呼ぶと、定員の確認をすり抜ける。approved! を呼ぶのは Event#approve_entry だけ）
 class EventEntry < ApplicationRecord
   belongs_to :event
   belongs_to :member

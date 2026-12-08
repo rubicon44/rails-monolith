@@ -550,10 +550,28 @@ Controllerでインスタンス変数を使ってよいのは、インスタン�
   - "The essential point of a transaction is that it bundles multiple steps into a single, all-or-nothing operation."
 
 ### ロック
-- ロックは、トランザクションが読んだテーブルの行を、ほかのトランザクションに UPDATE・DELETE させず、待たせる仕組み
-  - 例：トランザクション1が `SELECT * FROM events WHERE id = 1 FOR UPDATE` で、events テーブルの id = 1 の行を読む。トランザクション2がこの行を UPDATE・DELETE しようとすると、DB は、トランザクション1が終わる（COMMIT か ROLLBACK）まで、トランザクション2を待たせる
-- 参照（PostgreSQL 公式ドキュメント「13.3.2. Row-Level Locks」の `FOR UPDATE` の説明。`FOR UPDATE` で読んだ行は、トランザクションが終わるまで、ほかのトランザクションがロック・UPDATE・DELETE できない）：https://www.postgresql.org/docs/current/explicit-locking.html#LOCKING-ROWS
-  - "FOR UPDATE causes the rows retrieved by the SELECT statement to be locked as though for update. This prevents them from being locked, modified or deleted by other transactions until the current transaction ends."
+- ロックは、あるトランザクションがテーブルや行にロックをかけている間、ほかのトランザクションが、競合するロックをかけようとすると、DB がそのトランザクションを待たせる仕組み（公式に同じ文はない。下の最初の3つの参照をまとめたもの）
+- PostgreSQL のロックには、テーブル全体にかける表ロックと、テーブルの行にかける行ロックがある。PostgreSQL のほとんどのコマンドは、実行中に、コマンドが使っているテーブルを削除されたり、合わない形で変えられたりしないように、自動でロックをかける
+- ロックには種類（`ACCESS SHARE`・`ROW EXCLUSIVE`・`FOR UPDATE` など）があり、どの種類とどの種類が競合するかは、PostgreSQL が決めている。競合しない種類どうしなら、複数のトランザクションが、同じテーブルや行に同時にロックをかけられる。組み合わせの一覧は、表ロックは「Table 13.2. Conflicting Lock Modes」、行ロックは「Table 13.3. Conflicting Row-Level Locks」にある
+  - 例：普通の `SELECT` は、読むテーブルに表ロック `ACCESS SHARE` をかける。UPDATE・DELETE・INSERT は、書き込むテーブルに表ロック `ROW EXCLUSIVE` をかける。この2つは競合しないので、あるトランザクションが events テーブルを `SELECT` で読んでいる間も、ほかのトランザクションは events テーブルに UPDATE・DELETE・INSERT できる
+
+- 参照（2つのトランザクションは、同じテーブルに、競合するロックを同時に持てない）：https://www.postgresql.org/docs/current/explicit-locking.html#LOCKING-TABLES
+  - "Two transactions cannot hold locks of conflicting modes on the same table at the same time."
+- 参照（2つのトランザクションは、同じ行に、競合するロックを同時に持てない）：https://www.postgresql.org/docs/current/explicit-locking.html#LOCKING-ROWS
+  - "two transactions can never hold conflicting locks on the same row."
+- 参照（表ロックでも行ロックでも、ロックを取ろうとするトランザクションは、競合するロックが外れるまで待つ）：https://www.postgresql.org/docs/current/explicit-locking.html#LOCKING-DEADLOCKS
+  - "So long as no deadlock situation is detected, a transaction seeking either a table-level or row-level lock will wait indefinitely for conflicting locks to be released."
+- 参照（PostgreSQL のほとんどのコマンドは、使うテーブルを削除されたり、合わない形で変えられたりしないように、自動でロックをかける）：https://www.postgresql.org/docs/current/explicit-locking.html#EXPLICIT-LOCKING
+  - "Also, most PostgreSQL commands automatically acquire locks of appropriate modes to ensure that referenced tables are not dropped or modified in incompatible ways while the command executes."
+- 参照（普通の `SELECT` は、読むテーブルに `ACCESS SHARE` をかける。`ACCESS SHARE` と競合するのは `ACCESS EXCLUSIVE` だけ）：https://www.postgresql.org/docs/current/explicit-locking.html#LOCKING-TABLES
+  - "The `SELECT` command acquires a lock of this mode on referenced tables."
+  - "Conflicts with the `ACCESS EXCLUSIVE` lock mode only."
+- 参照（UPDATE・DELETE・INSERT は、書き込むテーブルに `ROW EXCLUSIVE` をかける）：https://www.postgresql.org/docs/current/explicit-locking.html#LOCKING-TABLES
+  - "The commands `UPDATE`, `DELETE`, `INSERT`, and `MERGE` acquire this lock mode on the target table (in addition to `ACCESS SHARE` locks on any other referenced tables)."
+- 参照（ロックの種類の違いは、どの種類と競合するかだけ）：https://www.postgresql.org/docs/current/explicit-locking.html#LOCKING-TABLES
+  - "The only real difference between one lock mode and another is the set of lock modes with which each conflicts (see Table 13.2)."
+- 参照（競合しない種類どうしなら、複数のトランザクションが同時にロックをかけられる）：https://www.postgresql.org/docs/current/explicit-locking.html#LOCKING-TABLES
+  - "Non-conflicting lock modes can be held concurrently by many transactions."
 
 ### タイムゾーン
 - アプリのタイムゾーンを日本時間にする（`config/application.rb` に `config.time_zone = "Tokyo"`。設定済み）。`config.active_record.default_timezone`（DBに保存する日時と、DBから取り出す日時を、UTCとローカルのタイムゾーンのどちらで扱うかを決める設定）は、初期値の `:utc` から変えない

@@ -549,6 +549,12 @@ Controllerでインスタンス変数を使ってよいのは、インスタン�
 - 参照（トランザクションは、いくつかの手順を「全部か、何もなしか」の1つの操作にまとめる）：https://www.postgresql.org/docs/current/tutorial-transactions.html
   - "The essential point of a transaction is that it bundles multiple steps into a single, all-or-nothing operation."
 
+### ロック
+- ロックは、トランザクションが読んだテーブルの行を、ほかのトランザクションに UPDATE・DELETE させず、待たせる仕組み
+  - 例：トランザクション1が `SELECT * FROM events WHERE id = 1 FOR UPDATE` で、events テーブルの id = 1 の行を読む。トランザクション2がこの行を UPDATE・DELETE しようとすると、DB は、トランザクション1が終わる（COMMIT か ROLLBACK）まで、トランザクション2を待たせる
+- 参照（PostgreSQL 公式ドキュメント「13.3.2. Row-Level Locks」の `FOR UPDATE` の説明。`FOR UPDATE` で読んだ行は、トランザクションが終わるまで、ほかのトランザクションがロック・UPDATE・DELETE できない）：https://www.postgresql.org/docs/current/explicit-locking.html#LOCKING-ROWS
+  - "FOR UPDATE causes the rows retrieved by the SELECT statement to be locked as though for update. This prevents them from being locked, modified or deleted by other transactions until the current transaction ends."
+
 ### タイムゾーン
 - アプリのタイムゾーンを日本時間にする（`config/application.rb` に `config.time_zone = "Tokyo"`。設定済み）。`config.active_record.default_timezone`（DBに保存する日時と、DBから取り出す日時を、UTCとローカルのタイムゾーンのどちらで扱うかを決める設定）は、初期値の `:utc` から変えない
   - ここでの「ローカルのタイムゾーン」は、Railsが動いているサーバー（開発環境では Docker の `app` コンテナ。Dockerfile で `TZ=UTC`）のタイムゾーンで、`config.time_zone` の日本時間とは別のもの

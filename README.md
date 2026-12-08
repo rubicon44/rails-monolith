@@ -537,6 +537,18 @@ Controllerでインスタンス変数を使ってよいのは、インスタン�
 - 参照（`dependent:` の各値、`:nullify` は `NOT NULL` の列に使わないこと）：https://guides.rubyonrails.org/association_basics.html#dependent
 - 参照（`on_delete` オプション）：https://api.rubyonrails.org/classes/ActiveRecord/ConnectionAdapters/SchemaStatements.html#method-i-add_foreign_key
 
+### トランザクション
+- トランザクションは、いくつかの SQL をひとまとめにして、「全部 DB に反映する」か「全部なかったことにする」かのどちらかにする仕組み
+  - 例：銀行の振込で、「A さんの口座から 100 円引く UPDATE」と「B さんの口座に 100 円足す UPDATE」を実行する。1つ目の UPDATE のあとでエラーが起きると、A さんの口座からお金が減ったまま、B さんの口座は増えない。2つの UPDATE を1つのトランザクションにすると、途中でエラーが起きたときは、DB が1つ目の UPDATE も取り消すので、A さんのお金は減らない
+  ```sql
+  BEGIN;                                                      -- トランザクションを始める
+  UPDATE accounts SET balance = balance - 100 WHERE name = 'A';
+  UPDATE accounts SET balance = balance + 100 WHERE name = 'B';
+  COMMIT;                                                     -- 2つの UPDATE を DB に反映する（途中で ROLLBACK すると、2つとも取り消す）
+  ```
+- 参照（トランザクションは、いくつかの手順を「全部か、何もなしか」の1つの操作にまとめる）：https://www.postgresql.org/docs/current/tutorial-transactions.html
+  - "The essential point of a transaction is that it bundles multiple steps into a single, all-or-nothing operation."
+
 ### タイムゾーン
 - アプリのタイムゾーンを日本時間にする（`config/application.rb` に `config.time_zone = "Tokyo"`。設定済み）。`config.active_record.default_timezone`（DBに保存する日時と、DBから取り出す日時を、UTCとローカルのタイムゾーンのどちらで扱うかを決める設定）は、初期値の `:utc` から変えない
   - ここでの「ローカルのタイムゾーン」は、Railsが動いているサーバー（開発環境では Docker の `app` コンテナ。Dockerfile で `TZ=UTC`）のタイムゾーンで、`config.time_zone` の日本時間とは別のもの

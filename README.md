@@ -608,6 +608,29 @@ Controllerでインスタンス変数を使ってよいのは、インスタン�
   - "pass true for "FOR UPDATE" (the default, an exclusive row lock)."
 - 参照（`FOR UPDATE` でロックした行は、ほかのトランザクションが UPDATE・DELETE・ロックしようとすると、待たされる）：https://www.postgresql.org/docs/current/explicit-locking.html#LOCKING-ROWS
   - "That is, other transactions that attempt UPDATE, DELETE, SELECT FOR UPDATE, SELECT FOR NO KEY UPDATE, SELECT FOR SHARE or SELECT FOR KEY SHARE of these rows will be blocked until the current transaction ends;"
+
+#### 同時に更新されても上限を超えないようにする（`with_lock`）
+- 2つのリクエストが同時に「件数を数えて、上限より少なければ更新する」と、両方が同じ件数を数えて、両方とも更新し、上限を超える。これを防ぐときは、`with_lock` を使う
+  - 例：申込の承認（`Event#approve_entry`）。events テーブルの、そのイベントの1行をロックしてから人数を数えるので、2人の管理者が同時に承認しても、定員を超えない
+  ```ruby
+  with_lock do          # BEGIN → SELECT * FROM events WHERE id = ... FOR UPDATE
+    # 人数を数えて、申込を承認済みにする
+  end                   # COMMIT（ここでロックが外れる）
+  ```
+- 承認済みの人数が定員を超えないようにするには、次の2つのルールを両方守る（申込の数には上限をかけない。定員で絞るのは承認のとき）
+  1. `approve_entry` の中で `with_lock` を使う。`with_lock` がないと、2人の管理者が同時に `approve_entry` で承認したとき、両方が同じ人数を数えて、両方とも承認し、定員を超える
+     - `with_lock` は、events テーブルのイベントの行をロックしてから、ブロックの中（人数を数える `SELECT` と、承認の UPDATE）を実行する。ロックは、ブロックが終わって COMMIT するまで外れない。そのため、2人目の `approve_entry` は、ブロックに入る前（イベントの行をロックしようとした時点）で待たされ、人数を数える `SELECT` まで進めない
+     - 人数を数える `SELECT` そのものは、ロックをかけない普通の `SELECT`。ただ、2人目がこの `SELECT` を実行するのは1人目の COMMIT のあとになるので、1人目の承認を含めた人数を読む
+  2. 承認する処理は、すべて `event.approve_entry(entry)` を通す。`approve_entry` を通らない処理は、events テーブルの行をロックしないので、`approve_entry` の `with_lock` に待たされない。その処理は、普通の `SELECT` で人数を数えるので、ほかの管理者が承認して、まだ COMMIT していない分を数えず、定員を超えることがある
+     - `entry.approved!` だけでなく、`entry.update!(status: :approved)`・`update_all(status: :approved)`・Rails コンソールでの承認も、`approve_entry` を通らない承認になる
+     - COMMIT 前の変更が、ほかのトランザクションの普通の `SELECT` から見えないこと自体は、PostgreSQL の正しい動き（COMMIT 前の変更は、あとで ROLLBACK で取り消されるかもしれないため。この理由は推論）。問題になるのは、見えない状態のまま「人数を数えて、定員より少なければ承認する」を同時に実行したとき。`with_lock` は、見え方は変えずに、人数を数えるタイミングを相手の COMMIT のあとにずらす。ルール2は、このずらす仕組み（`with_lock`）を、承認するすべての処理に通らせるためのルール
+- 参照（`with_lock` は、トランザクションを始めて、その中でロックを取る）：https://api.rubyonrails.org/classes/ActiveRecord/Locking/Pessimistic.html#method-i-with_lock
+  - "Wraps the passed block in a transaction, reloading the object with a lock before yielding."
+- 参照（行ロックは、普通の `SELECT` を待たせない）：https://www.postgresql.org/docs/current/explicit-locking.html#LOCKING-ROWS
+  - "Row-level locks do not affect data querying; they block only writers and lockers to the same row."
+- 参照（普通の `SELECT` は、COMMIT 前の変更を見ない）：https://www.postgresql.org/docs/current/transaction-iso.html#XACT-READ-COMMITTED
+  - "When a transaction uses this isolation level, a `SELECT` query (without a `FOR UPDATE/SHARE` clause) sees only data committed before the query began; it never sees either uncommitted data or changes committed by concurrent transactions during the query's execution."
+
 ### タイムゾーン
 - アプリのタイムゾーンを日本時間にする（`config/application.rb` に `config.time_zone = "Tokyo"`。設定済み）。`config.active_record.default_timezone`（DBに保存する日時と、DBから取り出す日時を、UTCとローカルのタイムゾーンのどちらで扱うかを決める設定）は、初期値の `:utc` から変えない
   - ここでの「ローカルのタイムゾーン」は、Railsが動いているサーバー（開発環境では Docker の `app` コンテナ。Dockerfile で `TZ=UTC`）のタイムゾーンで、`config.time_zone` の日本時間とは別のもの

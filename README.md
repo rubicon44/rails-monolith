@@ -586,6 +586,28 @@ Controllerでインスタンス変数を使ってよいのは、インスタン�
 - 参照（楽観ロックは `lock_version` 列で動き、ほかの人が更新していたら `StaleObjectError` を出す）：https://api.rubyonrails.org/classes/ActiveRecord/Locking/Optimistic.html
   - "Active Record supports optimistic locking if the `lock_version` field is present."
   - "an ActiveRecord::StaleObjectError exception is thrown if that has occurred and the update is ignored."
+- `FOR UPDATE`・`FOR SHARE` は、`SELECT` の最後に付ける句。付けると、PostgreSQL が、その `SELECT` で読んだ行に行ロックをかける。句の名前が、そのまま行ロックの種類の名前になっている
+  ```sql
+  SELECT * FROM events WHERE id = 1;              -- 普通の SELECT。行ロックはかけない
+  SELECT * FROM events WHERE id = 1 FOR UPDATE;   -- 読んだ行（id = 1）に、行ロック FOR UPDATE をかける
+  SELECT * FROM events WHERE id = 1 FOR SHARE;    -- 読んだ行（id = 1）に、行ロック FOR SHARE をかける
+  ```
+  - `FOR UPDATE`（排他ロック）：ほかのトランザクションは、その行を UPDATE・DELETE しようとしても、`FOR UPDATE`・`FOR SHARE` でロックしようとしても、待たされる
+  - `FOR SHARE`（共有ロック）：ほかのトランザクションも、同じ行に `FOR SHARE` をかけられる。UPDATE・DELETE・`FOR UPDATE` は待たされる
+  - どちらでも、普通の `SELECT` は待たされない
+- 参照（`FOR UPDATE`・`FOR SHARE` などを付けると、`SELECT` は、読んだ行を同時の更新から守るためにロックする）：https://www.postgresql.org/docs/current/sql-select.html#SQL-FOR-UPDATE-SHARE
+  - "If `FOR UPDATE`, `FOR NO KEY UPDATE`, `FOR SHARE` or `FOR KEY SHARE` is specified, the `SELECT` statement locks the selected rows against concurrent updates."
+- 参照（`FOR SHARE` は、排他ロックではなく共有ロックをかける）：https://www.postgresql.org/docs/current/explicit-locking.html#LOCKING-ROWS
+  - "Behaves similarly to `FOR NO KEY UPDATE`, except that it acquires a shared lock rather than exclusive lock on each retrieved row."
+- 参照（共有ロックは、UPDATE・DELETE・`FOR UPDATE` を待たせるが、`FOR SHARE` は待たせない）：https://www.postgresql.org/docs/current/explicit-locking.html#LOCKING-ROWS
+  - "A shared lock blocks other transactions from performing `UPDATE`, `DELETE`, `SELECT FOR UPDATE` or `SELECT FOR NO KEY UPDATE` on these rows, but it does not prevent them from performing `SELECT FOR SHARE` or `SELECT FOR KEY SHARE`."
+- 参照（行ロックは、普通の `SELECT` を待たせない）：https://www.postgresql.org/docs/current/explicit-locking.html#LOCKING-ROWS
+  - "Row-level locks do not affect data querying; they block only writers and lockers to the same row."
+- `with_lock` は悲観ロック。`SELECT ... FOR UPDATE` で、読んだ行に排他ロックをかける。ほかのトランザクションは、その行を UPDATE・DELETE しようとしても、`FOR UPDATE`・`FOR SHARE` などでロックしようとしても、待たされる
+- 参照（`with_lock` などが使う `FOR UPDATE` は、排他の行ロック）：https://api.rubyonrails.org/classes/ActiveRecord/Locking/Pessimistic.html#method-i-lock-21
+  - "pass true for "FOR UPDATE" (the default, an exclusive row lock)."
+- 参照（`FOR UPDATE` でロックした行は、ほかのトランザクションが UPDATE・DELETE・ロックしようとすると、待たされる）：https://www.postgresql.org/docs/current/explicit-locking.html#LOCKING-ROWS
+  - "That is, other transactions that attempt UPDATE, DELETE, SELECT FOR UPDATE, SELECT FOR NO KEY UPDATE, SELECT FOR SHARE or SELECT FOR KEY SHARE of these rows will be blocked until the current transaction ends;"
 ### タイムゾーン
 - アプリのタイムゾーンを日本時間にする（`config/application.rb` に `config.time_zone = "Tokyo"`。設定済み）。`config.active_record.default_timezone`（DBに保存する日時と、DBから取り出す日時を、UTCとローカルのタイムゾーンのどちらで扱うかを決める設定）は、初期値の `:utc` から変えない
   - ここでの「ローカルのタイムゾーン」は、Railsが動いているサーバー（開発環境では Docker の `app` コンテナ。Dockerfile で `TZ=UTC`）のタイムゾーンで、`config.time_zone` の日本時間とは別のもの

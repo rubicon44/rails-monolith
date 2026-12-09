@@ -573,6 +573,19 @@ Controllerでインスタンス変数を使ってよいのは、インスタン�
 - 参照（競合しない種類どうしなら、複数のトランザクションが同時にロックをかけられる）：https://www.postgresql.org/docs/current/explicit-locking.html#LOCKING-TABLES
   - "Non-conflicting lock modes can be held concurrently by many transactions."
 
+#### ロックの種類
+- Rails には、悲観ロックと楽観ロックの2つがある
+  - 悲観ロック（`ActiveRecord::Locking::Pessimistic`）：PostgreSQL の行ロック（`SELECT ... FOR UPDATE` など）にあたる。DB が行をロックして、ほかのトランザクションを待たせる
+  - 楽観ロック（`ActiveRecord::Locking::Optimistic`）：PostgreSQL のロックにあたるものはない。DB のロックは使わず、Rails が、テーブルの `lock_version` 列で、読んだあとにほかの人が更新したかを確かめる。ほかの人が更新していたら、Rails は `ActiveRecord::StaleObjectError` を出して、保存しない
+- 参照（Active Record のロックの仕組みは、楽観ロックと悲観ロックの2つ）：https://guides.rubyonrails.org/active_record_querying.html#locking-records-for-update
+  - "Active Record provides two locking mechanisms:"
+  - "Optimistic Locking"
+  - "Pessimistic Locking"
+- 参照（Rails の悲観ロックは、`SELECT … FOR UPDATE` などで行ロックをかける）：https://api.rubyonrails.org/classes/ActiveRecord/Locking/Pessimistic.html
+  - "Locking::Pessimistic provides support for row-level locking using SELECT … FOR UPDATE and other lock types."
+- 参照（楽観ロックは `lock_version` 列で動き、ほかの人が更新していたら `StaleObjectError` を出す）：https://api.rubyonrails.org/classes/ActiveRecord/Locking/Optimistic.html
+  - "Active Record supports optimistic locking if the `lock_version` field is present."
+  - "an ActiveRecord::StaleObjectError exception is thrown if that has occurred and the update is ignored."
 ### タイムゾーン
 - アプリのタイムゾーンを日本時間にする（`config/application.rb` に `config.time_zone = "Tokyo"`。設定済み）。`config.active_record.default_timezone`（DBに保存する日時と、DBから取り出す日時を、UTCとローカルのタイムゾーンのどちらで扱うかを決める設定）は、初期値の `:utc` から変えない
   - ここでの「ローカルのタイムゾーン」は、Railsが動いているサーバー（開発環境では Docker の `app` コンテナ。Dockerfile で `TZ=UTC`）のタイムゾーンで、`config.time_zone` の日本時間とは別のもの
